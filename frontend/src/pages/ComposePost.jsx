@@ -45,7 +45,7 @@ export default function ComposePost({ category, initialPost = null }) {
     const selected = Array.from(event.target.files || []);
     event.target.value = "";
     if (!selected.length) return;
-    const next = category === "PHOTO" ? selected : [...files, ...selected];
+    const next = [...files, ...selected];
     const unique = next.filter(
       (file, index) =>
         next.findIndex(
@@ -57,7 +57,7 @@ export default function ComposePost({ category, initialPost = null }) {
     );
     const message = attachmentError(
       category,
-      [...(category === "PHOTO" ? [] : keptImages), ...unique],
+      [...keptImages, ...unique],
       false,
     );
     if (message) {
@@ -67,7 +67,6 @@ export default function ComposePost({ category, initialPost = null }) {
     }
     setError("");
     setFiles(unique);
-    if (category === "PHOTO") setKeptImages([]);
   }
   async function submit(event) {
     event.preventDefault();
@@ -135,24 +134,18 @@ export default function ComposePost({ category, initialPost = null }) {
             <input
               type="file"
               name="photos"
-              multiple={category !== "PHOTO"}
+              multiple
               accept="image/jpeg,image/png"
               disabled={busy}
               onChange={choose}
             />
           </label>
           <p className="text-sm leading-6 text-slate-500">
-            {category === "PHOTO"
-              ? "사진 1장, 최대 50MB"
-              : category === "CRITIQUE"
-                ? "사진 1~2장, 한 장당 최대 50MB"
-                : "여러 장 첨부 가능, 한 장당 최대 50MB·합계 100MB 이하"}
-            . JPEG/PNG 형식을 지원합니다.
+            여러 장 첨부 가능, 합계 100MB 이하. JPEG/PNG 형식을 지원합니다.
           </p>
           <p className="text-sm font-medium text-club-700" aria-live="polite">
             선택한 사진 {files.length + keptImages.length}장 ·{" "}
-            {(total / 1024 / 1024).toFixed(2)}MB /{" "}
-            {category === "PHOTO" ? 50 : 100}MB
+            {(total / 1024 / 1024).toFixed(2)}MB / 100MB
           </p>
           {keptImages.length > 0 && (
             <section

@@ -794,7 +794,7 @@ abstract class ApiContract {
   }
 
   @Test
-  void critiqueTwoImagesAndThreeImageRejection() throws Exception {
+  void critiqueAndPhotoAcceptManyImages() throws Exception {
     var admin = login("20260001");
     var images = batch(admin, "CRITIQUE", imageFile("one.png", 100), imageFile("two.png", 100));
     mvc.perform(
@@ -805,30 +805,34 @@ abstract class ApiContract {
                 .content(json(Map.of("title", "비교 크리틱", "category", "CRITIQUE", "images", images))))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.images.length()").value(2));
-    mvc.perform(
-            multipart("/api/uploads/batch")
-                .file(imageFile("one.png", 100))
-                .file(imageFile("two.png", 100))
-                .file(imageFile("three.png", 100))
-                .param("category", "CRITIQUE")
-                .session(admin)
-                .with(csrf()))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.message").value("크리틱에는 사진을 1~2장 첨부해주세요."));
-    var three =
-        batch(
-            admin,
-            "BOARD",
-            imageFile("one.png", 100),
-            imageFile("two.png", 100),
-            imageFile("three.png", 100));
-    mvc.perform(
-            post("/api/posts")
-                .session(admin)
-                .with(csrf())
-                .contentType("application/json")
-                .content(json(Map.of("title", "초과 크리틱", "category", "CRITIQUE", "images", three))))
-        .andExpect(status().isBadRequest());
+    for (String category : java.util.List.of("CRITIQUE", "PHOTO")) {
+      var many =
+          batch(
+              admin,
+              category,
+              imageFile("one.png", 100),
+              imageFile("two.png", 100),
+              imageFile("three.png", 100),
+              imageFile("four.png", 100));
+      mvc.perform(
+              post("/api/posts")
+                  .session(admin)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(json(Map.of("title", "여러 장", "category", category, "images", many))))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.images.length()").value(4));
+      mvc.perform(
+              post("/api/posts")
+                  .session(admin)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(
+                      json(
+                          Map.of(
+                              "title", "사진 없음", "category", category, "images", java.util.List.of()))))
+          .andExpect(status().isBadRequest());
+    }
   }
 
   @Test

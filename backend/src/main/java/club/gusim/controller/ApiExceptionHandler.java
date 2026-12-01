@@ -33,6 +33,6 @@ public class ApiExceptionHandler {
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public ResponseEntity<Responses.Error> size(MaxUploadSizeExceededException e) {
     return ResponseEntity.status(413)
-        .body(new Responses.Error("FILE_TOO_LARGE", "사진은 50MB 이하로 업로드해주세요."));
+        .body(new Responses.Error("FILE_TOO_LARGE", "첨부 사진의 합계는 100MB 이하여야 합니다."));
   }
 }

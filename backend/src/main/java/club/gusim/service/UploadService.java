@@ -29,6 +29,12 @@ public class UploadService {
   public String store(MultipartFile file) {
     if (file.isEmpty() || file.getSize() > 50 * 1024 * 1024)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "50MB 이하 사진을 선택해주세요.");
+    return write(file);
+  }
+
+  private String write(MultipartFile file) {
+    if (file.isEmpty())
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "빈 파일은 첨부할 수 없습니다.");
     try {
       BufferedImage image;
       try (var stream = ImageIO.createImageInputStream(file.getInputStream())) {
@@ -79,10 +85,9 @@ public class UploadService {
   private void validateCount(String category, int count) {
     if (!Set.of("PHOTO", "CRITIQUE", "BOARD").contains(category))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지원하지 않는 게시판입니다.");
-    if (category.equals("PHOTO") && count != 1)
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "사진 공유에는 사진 한 장을 첨부해주세요.");
-    if (category.equals("CRITIQUE") && (count < 1 || count > 2))
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "크리틱에는 사진을 1~2장 첨부해주세요.");
+    // Posts have no image-count cap; only the 100MB aggregate size limit applies.
+    if (!category.equals("BOARD") && count < 1)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "사진을 첨부해주세요.");
   }
 
   public long sizeForView(String url) {
@@ -111,15 +116,15 @@ public class UploadService {
     validateCount(category, files.size());
     long total = 0;
     for (MultipartFile file : files) {
-      if (file.isEmpty() || file.getSize() > 50L * 1024 * 1024)
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "사진 한 장은 50MB 이하여야 합니다.");
+      if (file.isEmpty())
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "빈 파일은 첨부할 수 없습니다.");
       total += file.getSize();
       if (total > 100L * 1024 * 1024)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "첨부 사진의 합계는 100MB 이하여야 합니다.");
     }
     List<String> urls = new ArrayList<>();
     try {
-      for (MultipartFile file : files) urls.add(store(file));
+      for (MultipartFile file : files) urls.add(write(file));
       return urls;
     } catch (RuntimeException exception) {
       for (String url : urls) {
