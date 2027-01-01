@@ -2,6 +2,7 @@ package club.gusim.dto;
 
 import club.gusim.domain.*;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 public final class Responses {
@@ -199,6 +200,13 @@ public final class Responses {
   public record PageView(String slug, String title, String content) {
     public static PageView from(SitePage p) {
       return new PageView(p.slug, p.title, p.content);
+    }
+  }
+
+  public record ActivityView(
+      Long id, int generation, LocalDate date, String place, double latitude, double longitude) {
+    public static ActivityView from(Activity a) {
+      return new ActivityView(a.id, a.generation, a.date, a.place, a.latitude, a.longitude);
     }
   }
 

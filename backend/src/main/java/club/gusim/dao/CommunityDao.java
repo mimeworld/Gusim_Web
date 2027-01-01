@@ -61,4 +61,13 @@ public interface CommunityDao {
 
   /** True when a PHOTO post, a profile or an officer card shows the photo to visitors. */
   boolean isPublicPhoto(String url);
+
+  /** Newest date first; the latest entry first within one day. */
+  List<Activity> findActivities();
+
+  Activity createActivity(Activity activity);
+
+  Optional<Activity> updateActivity(Activity changes);
+
+  boolean deleteActivity(Long id);
 }

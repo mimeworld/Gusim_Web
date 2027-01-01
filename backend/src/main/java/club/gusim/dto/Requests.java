@@ -1,6 +1,9 @@
 package club.gusim.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import jakarta.validation.constraints.*;
+import java.time.LocalDate;
 import java.util.List;
 
 public final class Requests {
@@ -52,4 +55,11 @@ public final class Requests {
 
   public record Page(
       @NotBlank @Size(max = 200) String title, @NotNull @Size(max = 20000) String content) {}
+
+  public record Activity(
+      @NotNull @Min(1) @Max(999) Integer generation,
+      @NotNull @JsonFormat(pattern = "uuuu-MM-dd", lenient = OptBoolean.FALSE) LocalDate date,
+      @NotBlank @Size(max = 100) String place,
+      @NotNull @DecimalMin("-90") @DecimalMax("90") Double latitude,
+      @NotNull @DecimalMin("-180") @DecimalMax("180") Double longitude) {}
 }

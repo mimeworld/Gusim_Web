@@ -20,6 +20,7 @@ public class MemoryCommunityDao implements CommunityDao {
   private final Map<Long, Officer> officers = new ConcurrentHashMap<>();
   private final Map<String, SitePage> pages = new ConcurrentHashMap<>();
   private final Map<Long, Photo> photos = new ConcurrentHashMap<>();
+  private final Map<Long, Activity> activities = new ConcurrentHashMap<>();
   private final AtomicLong ids = new AtomicLong();
   private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
@@ -259,5 +260,29 @@ public class MemoryCommunityDao implements CommunityDao {
             .anyMatch(p -> p.category.equals("PHOTO") && getAttachments(p).contains(url))
         || members.values().stream().anyMatch(m -> url.equals(m.avatar))
         || officers.values().stream().anyMatch(o -> url.equals(o.photo));
+  }
+
+  public List<Activity> findActivities() {
+    return activities.values().stream()
+        .sorted(
+            Comparator.comparing((Activity a) -> a.date).thenComparing(a -> a.id).reversed())
+        .map(a -> copy(a, Activity.class))
+        .toList();
+  }
+
+  public Activity createActivity(Activity activity) {
+    activity.id = ids.incrementAndGet();
+    activities.put(activity.id, copy(activity, Activity.class));
+    return copy(activity, Activity.class);
+  }
+
+  public Optional<Activity> updateActivity(Activity changes) {
+    Activity updated =
+        activities.computeIfPresent(changes.id, (id, current) -> copy(changes, Activity.class));
+    return Optional.ofNullable(copy(updated, Activity.class));
+  }
+
+  public boolean deleteActivity(Long id) {
+    return activities.remove(id) != null;
   }
 }

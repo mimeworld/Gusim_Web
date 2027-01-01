@@ -282,6 +282,16 @@ docker exec -i gusim-db-1 sh -c 'mysql --default-character-set=utf8mb4 -uroot -p
 
 배포 후 확인: 휴대폰 세로 사진의 방향, EXIF 표시, 비로그인 상태에서 크리틱 사진 주소가 401인지, 관리자 사진 탭의 용량·다운로드.
 
+### 활동 기록 기능 배포
+
+V7은 `activities` 테이블만 추가하므로 이전 백엔드가 실행 중일 때 적용할 수 있습니다. V7 없이 새 백엔드를 시작하면 활동 기록 API가 실패합니다. V6을 아직 적용하지 않았다면 위 순서대로 V6을 먼저 적용하세요. 적용 전 백업은 위의 1번 명령을 사용합니다.
+
+```bash
+docker exec -i gusim-db-1 sh -c 'mysql --default-character-set=utf8mb4 -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < database/migrations/V7__activities.sql
+```
+
+지도 배경은 방문자의 브라우저가 OpenStreetMap 타일 서버에서 직접 받습니다. 서버의 Nginx를 거치지 않으므로 프록시 설정은 필요하지 않지만, 방문자의 IP와 사이트 주소(Referer)가 OpenStreetMap에 전달됩니다. 이후 상위 프록시에 `Content-Security-Policy`를 추가한다면 `img-src`에 타일 주소를 허용하고, 타일 이용 정책상 Referer가 필요하므로 `Referrer-Policy: no-referrer`는 사용하지 마세요. 지도에는 `© OpenStreetMap contributors` 출처를 표시해야 합니다. [타일 이용 정책](https://operations.osmfoundation.org/policies/tiles/)
+
 ## DB 설정과 스키마
 
 DB 접속값은 별도 **`config/database.env`**에 둡니다. `.env`는 관리자·실행 모드·소스 경로 등 프로그램 설정만 보관합니다. 실제 DB env 파일은 Git에서 제외됩니다.
@@ -390,6 +400,15 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
         INT sort_order
     }
 
+    activities {
+        BIGINT id PK
+        INT generation
+        DATE activity_date
+        VARCHAR place
+        DOUBLE latitude
+        DOUBLE longitude
+    }
+
     site_pages {
         VARCHAR slug PK
         VARCHAR title
@@ -406,7 +425,7 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
 
 새 MySQL에는 [schema.sql](database/schema.sql)을 적용합니다. Compose MySQL은 **비어 있는 mysql 볼륨에서 최초 시작할 때만** SQL을 자동 적용합니다. JPA 기본은 `ddl-auto: validate`이며, 현재 사용자가 수정한 Compose는 `SPRING_JPA_HIBERNATE_DDL_AUTO=none`으로 검증을 끕니다. 어느 경우에도 테이블 자동 수정은 하지 않으므로 migration SQL을 먼저 적용하세요.
 
-이전 답변의 스키마로 이미 DB를 만들었다면 백업 후 [V2__admin_content.sql](database/migrations/V2__admin_content.sql)을 **한 번만** 적용하세요. 이후 [V3__officer_members.sql](database/migrations/V3__officer_members.sql)도 적용하세요. V2 스키마를 이미 적용했다면 V3만 적용합니다. 이름으로 자동 연결하지 않으므로 기존 임원 카드는 관리자 화면에서 실제 회원을 선택해 저장해야 관리자 권한·태그가 부여됩니다. 모든 카드를 연결한 뒤 migration 주석의 NOT NULL 적용 절차를 따를 수 있습니다. 장비 설명 컬럼은 [V4__equipment_description.sql](database/migrations/V4__equipment_description.sql)을 한 번 적용하세요. 이미 V3까지 적용한 DB에는 V4부터 적용합니다. 다중 사진·게시판 분류를 위해 [V5__multiple_post_images.sql](database/migrations/V5__multiple_post_images.sql)도 순서대로 적용하세요. V4 적용 DB는 V5부터 적용하면 됩니다. 사진 정보와 EXIF 테이블은 [V6__photos.sql](database/migrations/V6__photos.sql)로 추가하며, **새 백엔드를 시작하기 전에** 적용하세요. 기존 단일 image URL을 post_images 첫 번째 사진으로 복사하고 기존 일반 게시판은 잡담으로 설정합니다. 현재는 수동 migration이며 Flyway 자동 실행은 아닙니다. 최초 원본 저장소의 더 오래된 스키마에는 이 migration을 바로 적용할 수 없습니다. 기존 OT 게시글은 보존되지만 새 페이지로 합치지 않으므로 관리자가 검토하여 옮겨야 합니다.
+이전 답변의 스키마로 이미 DB를 만들었다면 백업 후 [V2__admin_content.sql](database/migrations/V2__admin_content.sql)을 **한 번만** 적용하세요. 이후 [V3__officer_members.sql](database/migrations/V3__officer_members.sql)도 적용하세요. V2 스키마를 이미 적용했다면 V3만 적용합니다. 이름으로 자동 연결하지 않으므로 기존 임원 카드는 관리자 화면에서 실제 회원을 선택해 저장해야 관리자 권한·태그가 부여됩니다. 모든 카드를 연결한 뒤 migration 주석의 NOT NULL 적용 절차를 따를 수 있습니다. 장비 설명 컬럼은 [V4__equipment_description.sql](database/migrations/V4__equipment_description.sql)을 한 번 적용하세요. 이미 V3까지 적용한 DB에는 V4부터 적용합니다. 다중 사진·게시판 분류를 위해 [V5__multiple_post_images.sql](database/migrations/V5__multiple_post_images.sql)도 순서대로 적용하세요. V4 적용 DB는 V5부터 적용하면 됩니다. 사진 정보와 EXIF 테이블은 [V6__photos.sql](database/migrations/V6__photos.sql)로 추가하며, **새 백엔드를 시작하기 전에** 적용하세요. 활동 기록 테이블은 [V7__activities.sql](database/migrations/V7__activities.sql)로 추가하며, V6까지 적용한 DB에는 V7만 새 백엔드보다 먼저 적용합니다. 기존 단일 image URL을 post_images 첫 번째 사진으로 복사하고 기존 일반 게시판은 잡담으로 설정합니다. 현재는 수동 migration이며 Flyway 자동 실행은 아닙니다. 최초 원본 저장소의 더 오래된 스키마에는 이 migration을 바로 적용할 수 없습니다. 기존 OT 게시글은 보존되지만 새 페이지로 합치지 않으므로 관리자가 검토하여 옮겨야 합니다.
 
 | 테이블                     | 용도                                                                                   |
 | -------------------------- | -------------------------------------------------------------------------------------- |
@@ -418,6 +437,7 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
 | post_tags / post_tag_links | 게시글 태그와 다대다 연결; 편집 UI/API는 후속 기능                                     |
 | officers                   | 고유 member_id FK, 이름 스냅샷·직책·소개·photo·sort_order                              |
 | site_pages                 | slug=ot의 제목·본문                                                                    |
+| activities                 | 기수·활동 날짜·장소·지도 좌표. 다른 테이블과 연결하지 않음                             |
 
 `users.position`은 이전 데이터 호환을 위해 남아 있지만 임원진 표시는 `officers`에서 읽습니다. 임원 지정은 ADMIN 권한을 부여하며, 공개 이름은 연결된 회원의 현재 이름을 사용합니다. 독립 관리자 계정은 임원 카드 없이도 존재할 수 있습니다. `posts`의 기존 OT 값은 DB 호환을 위해 남기되 새 게시글 API는 PHOTO/CRITIQUE/BOARD만 허용합니다.
 
@@ -530,6 +550,12 @@ Cookie: JSESSIONID=같은_세션
 | GET /admin/photos/{id}/download         | 관리자      | 경로 id                                         | 200 JPG, `올린회원_날짜_원본명.jpg`   |
 | DELETE /admin/photos/{id}               | 관리자      | 경로 id                                         | 204, 사용 중이면 409                  |
 | POST /admin/photos/cleanup              | 관리자      | 없음                                            | 200 deletedCount, freedBytes          |
+| GET /activities                         | 공개        | 없음                                            | 200 활동 기록 배열                    |
+| POST /admin/activities                  | 관리자      | generation, date, place, latitude, longitude    | 201 활동 기록                         |
+| PUT /admin/activities/{id}              | 관리자      | 위와 동일                                       | 200 활동 기록                         |
+| DELETE /admin/activities/{id}           | 관리자      | 경로 id                                         | 204                                   |
+
+활동 기록 응답은 `{id, generation, date, place, latitude, longitude}`입니다. 입력은 모두 필수이며 기수 1~999, 날짜 `YYYY-MM-DD`, 장소 1~100자, 위도 -90~90, 경도 -180~180입니다. 검증 실패는 400, 없는 id는 404입니다.
 
 ### 회원 관리 예시
 
