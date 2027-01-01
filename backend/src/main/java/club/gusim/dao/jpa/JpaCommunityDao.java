@@ -171,4 +171,56 @@ public class JpaCommunityDao implements CommunityDao {
   public SitePage savePage(SitePage p) {
     return em.merge(p);
   }
+
+  public List<Photo> findPhotos() {
+    return em.createQuery("from Photo order by id", Photo.class).getResultList();
+  }
+
+  public Optional<Photo> findPhoto(Long id) {
+    return Optional.ofNullable(em.find(Photo.class, id));
+  }
+
+  public List<Photo> findPhotosByUrls(Collection<String> urls) {
+    return em.createQuery("from Photo where url in (:urls)", Photo.class)
+        .setParameter("urls", urls)
+        .getResultList();
+  }
+
+  public Photo savePhoto(Photo p) {
+    if (p.id == null) {
+      em.persist(p);
+      return p;
+    }
+    return em.merge(p);
+  }
+
+  public void deletePhoto(Long id) {
+    em.createQuery("delete from Photo where id=:id").setParameter("id", id).executeUpdate();
+  }
+
+  public List<PhotoUsage> findPostPhotoUsages() {
+    // A set, because posts.image repeats the first attachment.
+    Set<PhotoUsage> usages = new LinkedHashSet<>();
+    for (String query :
+        List.of(
+            "select i, p.category, p.id, p.title from Post p join p.images i order by p.id",
+            "select p.image, p.category, p.id, p.title from Post p"
+                + " where p.image is not null and p.image<>'' order by p.id"))
+      for (Object[] row : em.createQuery(query, Object[].class).getResultList())
+        usages.add(
+            new PhotoUsage((String) row[0], (String) row[1], (Long) row[2], (String) row[3]));
+    return List.copyOf(usages);
+  }
+
+  public boolean isPublicPhoto(String url) {
+    for (String query :
+        List.of(
+            "select count(p) from Post p where p.category='PHOTO' and p.image=:url",
+            "select count(p) from Post p join p.images i where p.category='PHOTO' and i=:url",
+            "select count(m) from Member m where m.avatar=:url",
+            "select count(o) from Officer o where o.photo=:url"))
+      if (em.createQuery(query, Long.class).setParameter("url", url).getSingleResult() > 0)
+        return true;
+    return false;
+  }
 }

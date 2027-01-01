@@ -10,8 +10,15 @@ services:
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-동아리 관리자}
       BOOTSTRAP_ADMIN_STUDENT_NUMBER: ${BOOTSTRAP_ADMIN_STUDENT_NUMBER:?Set admin student number}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set admin password}
+      PHOTO_JPEG_QUALITY: ${PHOTO_JPEG_QUALITY:-0.75}
+      PHOTO_MAX_EDGE: ${PHOTO_MAX_EDGE:-0}
     volumes:
       - uploads:/data/uploads
+    networks:
+      default:
+        # nginx.conf uses the compose.yml container name; resolve it here as well.
+        aliases:
+          - gusim-backend-1
     restart: unless-stopped
   frontend:
     image: ghcr.io/${IMAGE_OWNER:?Set IMAGE_OWNER}/gusim-web:${IMAGE_TAG:?Set IMAGE_TAG}

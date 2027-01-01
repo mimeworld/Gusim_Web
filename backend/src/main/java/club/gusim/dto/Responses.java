@@ -56,21 +56,15 @@ public final class Responses {
       List<String> images,
       String boardCategory,
       List<Long> imageSizes,
-      String authorAvatar) {
-    public static PostView from(Post p, List<String> authorTags) {
-      return from(p, authorTags, List.of());
-    }
-
-    public static PostView from(Post p, List<String> authorTags, List<Long> imageSizes) {
-      return from(p, authorTags, imageSizes, p.author, "");
-    }
-
+      String authorAvatar,
+      List<PostPhoto> photos) {
     public static PostView from(
         Post p,
         List<String> authorTags,
         List<Long> imageSizes,
         String authorName,
-        String authorAvatar) {
+        String authorAvatar,
+        List<PostPhoto> photos) {
       return new PostView(
           p.id,
           p.authorId,
@@ -86,9 +80,95 @@ public final class Responses {
               : List.copyOf(p.images),
           p.category.equals("BOARD") ? (p.boardCategory == null ? "CHAT" : p.boardCategory) : null,
           imageSizes,
-          authorAvatar);
+          authorAvatar,
+          photos);
     }
   }
+
+  public record Exif(
+      String takenAt,
+      String cameraMake,
+      String cameraModel,
+      String lensModel,
+      Double focalLength,
+      Double aperture,
+      String exposureTime,
+      Integer iso) {
+    private static final Exif EMPTY = new Exif(null, null, null, null, null, null, null, null);
+
+    /** Null when the photo carries no EXIF at all. */
+    public static Exif from(Photo p) {
+      Exif exif =
+          new Exif(
+              p.takenAt,
+              p.cameraMake,
+              p.cameraModel,
+              p.lensModel,
+              p.focalLength,
+              p.aperture,
+              p.exposureTime,
+              p.iso);
+      return exif.equals(EMPTY) ? null : exif;
+    }
+  }
+
+  public record PostPhoto(String url, Integer width, Integer height, Exif exif) {
+    public static PostPhoto from(String url, Photo row) {
+      return row == null
+          ? new PostPhoto(url, null, null, null)
+          : new PostPhoto(url, row.width, row.height, Exif.from(row));
+    }
+  }
+
+  public record PhotoUse(String type, Long postId, String title) {}
+
+  public record AdminPhoto(
+      Long id,
+      String url,
+      Long uploaderId,
+      String uploaderName,
+      String originalName,
+      Long originalSize,
+      Long storedSize,
+      Integer width,
+      Integer height,
+      Instant createdAt,
+      Exif exif,
+      List<PhotoUse> usages) {
+    public static AdminPhoto from(Photo p, String uploaderName, List<PhotoUsage> usages) {
+      return new AdminPhoto(
+          p.id,
+          p.url,
+          p.uploaderId,
+          uploaderName,
+          p.originalName,
+          p.originalSize,
+          p.storedSize,
+          p.width,
+          p.height,
+          p.createdAt,
+          Exif.from(p),
+          usages.stream().map(u -> new PhotoUse(u.type(), u.postId(), u.title())).toList());
+    }
+  }
+
+  public record PhotoPage(
+      List<AdminPhoto> items, int page, int size, long totalItems, int totalPages) {}
+
+  public record UploaderUsage(Long memberId, String name, long count, long bytes) {}
+
+  /** Disk values are null when the file system cannot report them. */
+  public record PhotoSummary(
+      long totalCount,
+      long totalStoredBytes,
+      long totalOriginalBytes,
+      long unusedCount,
+      long unusedBytes,
+      Long diskTotalBytes,
+      Long diskFreeBytes,
+      List<UploaderUsage> byUploader) {}
+
+  public record PhotoCleanup(long deletedCount, long freedBytes) {}
 
   public record DirectoryEntry(Long id, String name, String avatar, String bio, String position) {}
 

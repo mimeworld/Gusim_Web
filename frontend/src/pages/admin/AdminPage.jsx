@@ -3,12 +3,13 @@ import { PageTitle } from "../../components";
 import MembersPanel from "./MembersPanel";
 import OfficersPanel from "./OfficersPanel";
 import OtPanel from "./OtPanel";
+import PhotosPanel from "./PhotosPanel";
 export default function AdminPage() {
   const [tab, setTab] = useState("members");
   return (
     <>
       <PageTitle eyebrow="ADMINISTRATION" title="동아리 관리">
-        <p>회원과 공개 임원진 소개, 신입 부원 안내를 관리합니다.</p>
+        <p>회원과 공개 임원진 소개, 신입 부원 안내, 사진을 관리합니다.</p>
       </PageTitle>
       <main className="shell page-body">
         <div
@@ -20,6 +21,7 @@ export default function AdminPage() {
             ["members", "회원 관리"],
             ["officers", "임원진 편집"],
             ["ot", "OT 편집"],
+            ["photos", "사진"],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -43,6 +45,8 @@ export default function AdminPage() {
             <MembersPanel />
           ) : tab === "officers" ? (
             <OfficersPanel />
+          ) : tab === "photos" ? (
+            <PhotosPanel />
           ) : (
             <OtPanel />
           )}

@@ -5,16 +5,32 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import club.gusim.domain.Photo;
+import club.gusim.repository.PhotoRepository;
+import club.gusim.service.PhotoBackfill;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -27,6 +43,8 @@ abstract class ApiContract {
   @Autowired ObjectMapper mapper;
   @Autowired club.gusim.repository.MemberRepository members;
   @Autowired club.gusim.service.MemberService memberService;
+  @Autowired PhotoRepository photoRows;
+  @Autowired PhotoBackfill backfill;
   static final AtomicInteger numbers = new AtomicInteger(20261000);
   static final String PASSWORD = "test-password-123";
   static final Path UPLOADS;
@@ -318,7 +336,8 @@ abstract class ApiContract {
             .andReturn();
     String url =
         mapper.readTree(uploadResult.getResponse().getContentAsString()).get("url").asText();
-    mvc.perform(get(url)).andExpect(status().isOk());
+    mvc.perform(get(url)).andExpect(status().isUnauthorized()); // Not used anywhere yet.
+    mvc.perform(get(url).session(admin)).andExpect(status().isOk());
     var officerResult =
         mvc.perform(
                 post("/api/admin/officers")
@@ -341,6 +360,7 @@ abstract class ApiContract {
             .andExpect(status().isCreated())
             .andReturn();
     long id = mapper.readTree(officerResult.getResponse().getContentAsString()).get("id").asLong();
+    mvc.perform(get(url)).andExpect(status().isOk());
     mvc.perform(get("/api/me").session(oldSession)).andExpect(status().isUnauthorized());
     var officerSession = login(candidate.get("studentNumber").asText());
     mvc.perform(get("/api/me").session(officerSession))
@@ -1023,13 +1043,20 @@ abstract class ApiContract {
             .andReturn();
     long critiqueId =
         mapper.readTree(critique.getResponse().getContentAsString()).get("id").asLong();
+    long fifty = 50L * 1024 * 1024;
+    List<String> oversized =
+        new ArrayList<>(
+            batch(admin, "CRITIQUE", imageFile("big-1.png", fifty), imageFile("big-2.png", fifty)));
+    oversized.add(images.get(0));
     mvc.perform(
             put("/api/posts/" + critiqueId)
                 .session(admin)
                 .with(csrf())
                 .contentType("application/json")
-                .content(json(Map.of("title", "초과", "category", "CRITIQUE", "images", images))))
-        .andExpect(status().isBadRequest());
+                .content(
+                    json(Map.of("title", "용량 초과", "category", "CRITIQUE", "images", oversized))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("첨부 사진의 합계는 100MB 이하여야 합니다."));
     mvc.perform(
             put("/api/posts/" + critiqueId)
                 .session(admin)
@@ -1048,6 +1075,15 @@ abstract class ApiContract {
     mvc.perform(get("/api/posts/" + critiqueId).session(admin))
         .andExpect(jsonPath("$.title").value("크리틱"))
         .andExpect(jsonPath("$.images.length()").value(2));
+    // Posts have no image-count cap, so an edit may also grow past two photos.
+    mvc.perform(
+            put("/api/posts/" + critiqueId)
+                .session(admin)
+                .with(csrf())
+                .contentType("application/json")
+                .content(json(Map.of("title", "세 장", "category", "CRITIQUE", "images", images))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.images.length()").value(3));
   }
 
   @Test
@@ -1207,5 +1243,328 @@ abstract class ApiContract {
         .andExpect(
             jsonPath("$[?(@.id == " + id + ")].authorAvatar")
                 .value(org.hamcrest.Matchers.hasItem(images.get(0))));
+  }
+
+  private MockMultipartFile createJpeg(String name, byte[] bytes) {
+    return new MockMultipartFile("files", name, "image/jpeg", bytes);
+  }
+
+  private long createPost(MockHttpSession session, String category, List<String> images)
+      throws Exception {
+    var result =
+        mvc.perform(
+                post("/api/posts")
+                    .session(session)
+                    .with(csrf())
+                    .contentType("application/json")
+                    .content(
+                        json(Map.of("title", "사진 관리", "category", category, "images", images))))
+            .andExpect(status().isCreated())
+            .andReturn();
+    return mapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+  }
+
+  private Photo findRow(String url) {
+    return photoRows.findByUrls(List.of(url)).get(url);
+  }
+
+  private Path getStoredPath(String url) {
+    return UPLOADS.resolve(url.substring("/uploads/".length()));
+  }
+
+  @Test
+  void uploadStoresUprightPhotoWithExifButWithoutLocation() throws Exception {
+    var admin = login("20260001");
+    byte[] camera = ExifJpeg.createWithExif(40, 20, ExifJpeg.createTiff(6, "A".repeat(150)));
+    var urls =
+        batch(
+            admin,
+            "BOARD",
+            createJpeg("C:\\사진\\출사.jpg", camera),
+            createJpeg("plain.jpg", ExifJpeg.createPlain(40, 20)));
+    var saved = ImageIO.read(getStoredPath(urls.get(0)).toFile());
+    assertEquals(20, saved.getWidth());
+    assertEquals(40, saved.getHeight());
+    var top = new Color(saved.getRGB(10, 5));
+    var bottom = new Color(saved.getRGB(10, 35));
+    assertTrue(top.getRed() > 200 && top.getBlue() < 60, "left side must become the top");
+    assertTrue(bottom.getBlue() > 200 && bottom.getRed() < 60);
+    assertFalse(
+        new String(
+                Files.readAllBytes(getStoredPath(urls.get(0))),
+                StandardCharsets.ISO_8859_1)
+            .contains(ExifJpeg.GPS_MARKER));
+
+    var photo = findRow(urls.get(0));
+    assertEquals("출사.jpg", photo.originalName);
+    assertEquals(camera.length, photo.originalSize);
+    assertEquals(Files.size(getStoredPath(urls.get(0))), photo.storedSize);
+    assertEquals("A".repeat(100), photo.cameraModel);
+    assertNotNull(photo.uploaderId);
+
+    long id = createPost(admin, "BOARD", urls);
+    mvc.perform(get("/api/posts/" + id).session(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.photos.length()").value(2))
+        .andExpect(jsonPath("$.photos[0].url").value(urls.get(0)))
+        .andExpect(jsonPath("$.photos[0].width").value(20))
+        .andExpect(jsonPath("$.photos[0].height").value(40))
+        .andExpect(jsonPath("$.photos[0].exif.takenAt").value("2026-12-25T14:03:22"))
+        .andExpect(jsonPath("$.photos[0].exif.cameraMake").value("Sony"))
+        .andExpect(jsonPath("$.photos[0].exif.lensModel").value("FE 50mm F2.8"))
+        .andExpect(jsonPath("$.photos[0].exif.focalLength").value(50.0))
+        .andExpect(jsonPath("$.photos[0].exif.aperture").value(2.8))
+        .andExpect(jsonPath("$.photos[0].exif.exposureTime").value("1/250"))
+        .andExpect(jsonPath("$.photos[0].exif.iso").value(400))
+        .andExpect(jsonPath("$.photos[0].exif.length()").value(8))
+        .andExpect(jsonPath("$.photos[1].exif").isEmpty());
+    mvc.perform(get("/api/posts?category=BOARD").session(admin))
+        .andExpect(jsonPath("$[0].photos.length()").value(0));
+  }
+
+  @Test
+  void damagedExifDoesNotRejectThePhoto() throws Exception {
+    var admin = login("20260001");
+    byte[] broken = Arrays.copyOf(ExifJpeg.createTiff(6, "A7"), 30);
+    Arrays.fill(broken, 8, 30, (byte) 0xFF);
+    var urls = batch(admin, "BOARD", createJpeg("broken.jpg", ExifJpeg.createWithExif(40, 20, broken)));
+    assertEquals(40, findRow(urls.get(0)).width);
+    assertNull(findRow(urls.get(0)).cameraModel);
+  }
+
+  @Test
+  void failedBatchLeavesNoFilesOrRows() throws Exception {
+    var admin = login("20260001");
+    int rows = photoRows.findAll().size();
+    long files;
+    try (var list = Files.list(UPLOADS)) {
+      files = list.count();
+    }
+    mvc.perform(
+            multipart("/api/uploads/batch")
+                .file(createJpeg("good.jpg", ExifJpeg.createPlain(10, 10)))
+                .file(createJpeg("bad.jpg", "not-an-image".getBytes()))
+                .param("category", "BOARD")
+                .session(admin)
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
+    assertEquals(rows, photoRows.findAll().size());
+    try (var list = Files.list(UPLOADS)) {
+      assertEquals(files, list.count());
+    }
+  }
+
+  @Test
+  void visitorsSeeOnlyPhotosOfPublicPlaces() throws Exception {
+    var admin = login("20260001");
+    var user = create(admin, "USER");
+    var session = login(user.get("studentNumber").asText());
+    var urls =
+        batch(
+            session,
+            "PHOTO",
+            imageFile("photo-1.png", 100),
+            imageFile("photo-2.png", 100),
+            imageFile("board.png", 100),
+            imageFile("critique.png", 100),
+            imageFile("unused.png", 100),
+            imageFile("avatar.png", 100));
+    createPost(session, "PHOTO", urls.subList(0, 2));
+    createPost(session, "BOARD", urls.subList(2, 3));
+    createPost(session, "CRITIQUE", urls.subList(3, 4));
+    mvc.perform(
+            put("/api/me")
+                .session(session)
+                .with(csrf())
+                .contentType("application/json")
+                .content(json(Map.of("name", "프로필", "avatar", urls.get(5)))))
+        .andExpect(status().isOk());
+    for (int i : new int[] {0, 1, 5}) {
+      var result =
+          mvc.perform(get(urls.get(i)))
+              .andExpect(status().isOk())
+              .andExpect(content().contentType("image/jpeg"))
+              .andReturn();
+      String cache = result.getResponse().getHeader("Cache-Control");
+      assertTrue(cache.contains("private") && !cache.contains("public"), cache);
+      assertNull(result.getRequest().getSession(false), "viewing must not create a session");
+    }
+    for (int i : new int[] {2, 3, 4}) {
+      mvc.perform(get(urls.get(i))).andExpect(status().isUnauthorized());
+      mvc.perform(get(urls.get(i)).session(session)).andExpect(status().isOk());
+    }
+    long modified = Files.getLastModifiedTime(getStoredPath(urls.get(0))).toMillis();
+    mvc.perform(get(urls.get(0)).header("If-Modified-Since", modified))
+        .andExpect(status().isNotModified());
+    Files.writeString(UPLOADS.resolve(getStoredPath(urls.get(0)).getFileName() + ".size"), "100");
+    mvc.perform(get(urls.get(0) + ".size").session(admin)).andExpect(status().isNotFound());
+    String missing = "/uploads/" + UUID.randomUUID() + ".jpg";
+    mvc.perform(get(missing)).andExpect(status().isUnauthorized());
+    mvc.perform(get(missing).session(admin)).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void photoAdministrationRequiresAdmin() throws Exception {
+    var admin = login("20260001");
+    var user = login(create(admin, "USER").get("studentNumber").asText());
+    for (String path :
+        List.of(
+            "/api/admin/photos", "/api/admin/photos/summary", "/api/admin/photos/1/download")) {
+      mvc.perform(get(path)).andExpect(status().isUnauthorized());
+      mvc.perform(get(path).session(user)).andExpect(status().isForbidden());
+    }
+    mvc.perform(delete("/api/admin/photos/1").session(user).with(csrf()))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/api/admin/photos/cleanup").session(user).with(csrf()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void administratorsListSummarizeAndDownloadPhotos() throws Exception {
+    var admin = login("20260001");
+    var user = create(admin, "USER");
+    long memberId = user.get("id").asLong();
+    var session = login(user.get("studentNumber").asText());
+    var urls =
+        batch(
+            session,
+            "PHOTO",
+            createJpeg("한강 야경.JPG", ExifJpeg.createPlain(400, 300)),
+            createJpeg("small.jpg", ExifJpeg.createPlain(10, 10)),
+            createJpeg("unused.jpg", ExifJpeg.createPlain(20, 20)));
+    long postId = createPost(session, "PHOTO", urls.subList(0, 2));
+    String mine = "/api/admin/photos?uploaderId=" + memberId;
+    mvc.perform(get(mine).session(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalItems").value(3))
+        .andExpect(jsonPath("$.items[0].url").value(urls.get(2)))
+        .andExpect(jsonPath("$.items[0].usages.length()").value(0))
+        .andExpect(jsonPath("$.items[0].uploaderName").value("테스트 부원"));
+    mvc.perform(get(mine + "&sort=LARGEST&size=1&page=0").session(admin))
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].url").value(urls.get(0)))
+        .andExpect(jsonPath("$.items[0].usages.length()").value(1))
+        .andExpect(jsonPath("$.items[0].usages[0].type").value("PHOTO"))
+        .andExpect(jsonPath("$.items[0].usages[0].postId").value(postId))
+        .andExpect(jsonPath("$.items[0].usages[0].title").value("사진 관리"))
+        .andExpect(jsonPath("$.totalPages").value(3));
+    mvc.perform(get(mine + "&page=9").session(admin))
+        .andExpect(jsonPath("$.items.length()").value(0));
+    mvc.perform(get(mine + "&usage=UNUSED").session(admin))
+        .andExpect(jsonPath("$.totalItems").value(1));
+    mvc.perform(get(mine + "&usage=BOARD").session(admin))
+        .andExpect(jsonPath("$.totalItems").value(0));
+    mvc.perform(get(mine).param("q", "야경").session(admin))
+        .andExpect(jsonPath("$.totalItems").value(1));
+    mvc.perform(get(mine).param("q", "테스트").session(admin))
+        .andExpect(jsonPath("$.totalItems").value(3));
+    for (String bad : List.of("&size=101", "&size=0", "&page=-1", "&usage=X", "&sort=X"))
+      mvc.perform(get(mine + bad).session(admin)).andExpect(status().isBadRequest());
+
+    long bytes = 0;
+    for (String url : urls) bytes += Files.size(getStoredPath(url));
+    mvc.perform(get("/api/admin/photos/summary").session(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalCount").value(photoRows.findAll().size()))
+        .andExpect(jsonPath("$.diskTotalBytes").isNumber())
+        .andExpect(
+            jsonPath("$.byUploader[?(@.memberId == " + memberId + ")].count")
+                .value(Matchers.hasItem(3)))
+        .andExpect(
+            jsonPath("$.byUploader[?(@.memberId == " + memberId + ")].bytes")
+                .value(Matchers.hasItem((int) bytes)));
+
+    var response =
+        mvc.perform(
+                get("/api/admin/photos/" + findRow(urls.get(0)).id + "/download").session(admin))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType("image/jpeg"))
+            .andReturn()
+            .getResponse();
+    assertArrayEquals(Files.readAllBytes(getStoredPath(urls.get(0))), response.getContentAsByteArray());
+    String date =
+        LocalDate.ofInstant(
+                findRow(urls.get(0)).createdAt, ZoneId.of("Asia/Seoul"))
+            .toString();
+    assertEquals(
+        "테스트 부원_" + date + "_한강 야경.jpg",
+        ContentDisposition.parse(
+                response.getHeader("Content-Disposition"))
+            .getFilename());
+  }
+
+  @Test
+  void onlyUnusedPhotosCanBeDeletedAndCleanupKeepsDrafts() throws Exception {
+    var admin = login("20260001");
+    var urls =
+        batch(
+            admin,
+            "BOARD",
+            imageFile("used.png", 100),
+            imageFile("draft.png", 100),
+            imageFile("old.png", 100),
+            imageFile("old-used.png", 100));
+    long postId = createPost(admin, "BOARD", List.of(urls.get(0), urls.get(3)));
+    String used = "/api/admin/photos/" + findRow(urls.get(0)).id;
+    mvc.perform(delete(used).session(admin).with(csrf()))
+        .andExpect(status().isConflict());
+    assertTrue(Files.exists(getStoredPath(urls.get(0))));
+
+    // created_at is not updatable, so re-register the two files with an old date.
+    for (int i : new int[] {2, 3}) {
+      photoRows.delete(findRow(urls.get(i)).id);
+      Files.setLastModifiedTime(
+          getStoredPath(urls.get(i)),
+          FileTime.from(
+              Instant.now().minus(Duration.ofHours(25))));
+    }
+    backfill.run();
+    var result =
+        mvc.perform(post("/api/admin/photos/cleanup").session(admin).with(csrf()))
+            .andExpect(status().isOk())
+            .andReturn();
+    var cleanup = mapper.readTree(result.getResponse().getContentAsString());
+    assertTrue(cleanup.get("deletedCount").asLong() >= 1);
+    assertTrue(cleanup.get("freedBytes").asLong() > 0);
+    assertFalse(Files.exists(getStoredPath(urls.get(2))));
+    assertNull(findRow(urls.get(2)));
+    for (int i : new int[] {0, 1, 3}) {
+      assertTrue(Files.exists(getStoredPath(urls.get(i))));
+      assertNotNull(findRow(urls.get(i)));
+    }
+
+    mvc.perform(delete("/api/posts/" + postId).session(admin).with(csrf()))
+        .andExpect(status().isNoContent());
+    assertTrue(Files.exists(getStoredPath(urls.get(0))), "deleting a post keeps its photos");
+    mvc.perform(delete(used).session(admin).with(csrf())).andExpect(status().isNoContent());
+    assertFalse(Files.exists(getStoredPath(urls.get(0))));
+    mvc.perform(delete(used).session(admin).with(csrf())).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void backfillRegistersOldFilesAndSurvivesDamage() throws Exception {
+    String old = "/uploads/" + UUID.randomUUID() + ".jpg";
+    String damaged = "/uploads/" + UUID.randomUUID() + ".jpg";
+    String missing = "/uploads/" + UUID.randomUUID() + ".jpg";
+    Files.write(getStoredPath(old), ExifJpeg.createPlain(40, 20));
+    Files.writeString(getStoredPath(old + ".size"), "12345");
+    var modified = Instant.parse("2025-03-01T00:00:00Z");
+    Files.setLastModifiedTime(getStoredPath(old), FileTime.from(modified));
+    Files.writeString(getStoredPath(damaged), "damaged");
+    var gone = new Photo();
+    gone.url = missing;
+    photoRows.save(gone);
+    backfill.run();
+    backfill.run(); // Repeating it changes nothing.
+    var photo = findRow(old);
+    assertEquals(modified, photo.createdAt);
+    assertNull(photo.uploaderId);
+    assertEquals(12345, photo.originalSize);
+    assertEquals(Files.size(getStoredPath(old)), photo.storedSize);
+    assertEquals(40, photo.width);
+    assertEquals(20, photo.height);
+    assertEquals(7, findRow(damaged).storedSize);
+    assertNull(findRow(damaged).width);
+    assertNull(findRow(missing).storedSize);
   }
 }

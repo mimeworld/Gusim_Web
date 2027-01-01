@@ -45,4 +45,20 @@ public interface CommunityDao {
   Optional<SitePage> page(String slug);
 
   SitePage savePage(SitePage page);
+
+  List<Photo> findPhotos();
+
+  Optional<Photo> findPhoto(Long id);
+
+  List<Photo> findPhotosByUrls(Collection<String> urls);
+
+  Photo savePhoto(Photo photo);
+
+  void deletePhoto(Long id);
+
+  /** Every photo referenced by a post; the usage type is the post category. */
+  List<PhotoUsage> findPostPhotoUsages();
+
+  /** True when a PHOTO post, a profile or an officer card shows the photo to visitors. */
+  boolean isPublicPhoto(String url);
 }

@@ -16,16 +16,19 @@ public class ContentService {
   private final UploadService uploads;
   private final AdminService admin;
   private final MemberRepository members;
+  private final PhotoUsageLock lock;
 
   public ContentService(
       ContentRepository repository,
       UploadService uploads,
       AdminService admin,
-      MemberRepository members) {
+      MemberRepository members,
+      PhotoUsageLock lock) {
     this.repository = repository;
     this.uploads = uploads;
     this.admin = admin;
     this.members = members;
+    this.lock = lock;
   }
 
   public List<Responses.OfficerView> officers() {
@@ -33,6 +36,10 @@ public class ContentService {
   }
 
   public Responses.OfficerView saveOfficer(Long id, Requests.Officer input) {
+    return lock.runWhileReferencing(() -> storeOfficer(id, input));
+  }
+
+  private Responses.OfficerView storeOfficer(Long id, Requests.Officer input) {
     uploads.validateUrl(input.photo());
     Officer o =
         id == null
