@@ -223,4 +223,33 @@ public class JpaCommunityDao implements CommunityDao {
         return true;
     return false;
   }
+
+  public List<Activity> findActivities() {
+    return em.createQuery("from Activity order by date desc, id desc", Activity.class)
+        .getResultList();
+  }
+
+  public Activity createActivity(Activity activity) {
+    em.persist(activity);
+    return activity;
+  }
+
+  public Optional<Activity> updateActivity(Activity changes) {
+    // Locked, so a concurrent delete is reported as missing instead of failing the update.
+    Activity current = em.find(Activity.class, changes.id, LockModeType.PESSIMISTIC_WRITE);
+    if (current == null) return Optional.empty();
+    current.generation = changes.generation;
+    current.date = changes.date;
+    current.place = changes.place;
+    current.latitude = changes.latitude;
+    current.longitude = changes.longitude;
+    return Optional.of(current);
+  }
+
+  public boolean deleteActivity(Long id) {
+    return em.createQuery("delete from Activity where id=:id")
+            .setParameter("id", id)
+            .executeUpdate()
+        > 0;
+  }
 }

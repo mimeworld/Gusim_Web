@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -1566,5 +1567,151 @@ abstract class ApiContract {
     assertEquals(7, findRow(damaged).storedSize);
     assertNull(findRow(damaged).width);
     assertNull(findRow(missing).storedSize);
+  }
+
+  private Map<String, Object> createActivityInput(String date, String place) {
+    return new HashMap<>(
+        Map.of(
+            "generation", 12, "date", date, "place", place, "latitude", 37.5, "longitude", 127.1));
+  }
+
+  private long createActivity(MockHttpSession admin, String date, String place) throws Exception {
+    var result =
+        mvc.perform(
+                post("/api/admin/activities")
+                    .session(admin)
+                    .with(csrf())
+                    .contentType("application/json")
+                    .content(json(createActivityInput(date, place))))
+            .andExpect(status().isCreated())
+            .andReturn();
+    return mapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+  }
+
+  private List<Long> findActivityIds() throws Exception {
+    var result = mvc.perform(get("/api/activities")).andExpect(status().isOk()).andReturn();
+    List<Long> ids = new ArrayList<>();
+    for (var activity : mapper.readTree(result.getResponse().getContentAsString()))
+      ids.add(activity.get("id").asLong());
+    return ids;
+  }
+
+  @Test
+  void activitiesArePublicSortedAndEditableByAdministrators() throws Exception {
+    var admin = login("20260001");
+    long older = createActivity(admin, "2026-03-01", "서울숲");
+    long first = createActivity(admin, "2026-05-10", "한강공원");
+    long second = createActivity(admin, "2026-05-10", " 북촌 ");
+    List<Long> ids = findActivityIds();
+    ids.retainAll(List.of(older, first, second));
+    assertEquals(List.of(second, first, older), ids);
+    mvc.perform(get("/api/activities"))
+        .andExpect(jsonPath("$[0].length()").value(6))
+        .andExpect(
+            jsonPath("$[?(@.id == " + second + ")].place").value(Matchers.hasItem("북촌")))
+        .andExpect(
+            jsonPath("$[?(@.id == " + second + ")].date").value(Matchers.hasItem("2026-05-10")));
+
+    var changes = createActivityInput("2026-06-01", "제주");
+    changes.put("generation", 999);
+    changes.put("latitude", -90);
+    changes.put("longitude", 180);
+    mvc.perform(
+            put("/api/admin/activities/" + older)
+                .session(admin)
+                .with(csrf())
+                .contentType("application/json")
+                .content(json(changes)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(older))
+        .andExpect(jsonPath("$.generation").value(999))
+        .andExpect(jsonPath("$.date").value("2026-06-01"))
+        .andExpect(jsonPath("$.place").value("제주"))
+        .andExpect(jsonPath("$.latitude").value(-90.0))
+        .andExpect(jsonPath("$.longitude").value(180.0));
+    ids = findActivityIds();
+    ids.retainAll(List.of(older, first, second));
+    assertEquals(List.of(older, second, first), ids);
+
+    mvc.perform(delete("/api/admin/activities/" + older).session(admin).with(csrf()))
+        .andExpect(status().isNoContent());
+    assertFalse(findActivityIds().contains(older));
+    mvc.perform(delete("/api/admin/activities/" + older).session(admin).with(csrf()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("HTTP_404"));
+    mvc.perform(
+            put("/api/admin/activities/" + older)
+                .session(admin)
+                .with(csrf())
+                .contentType("application/json")
+                .content(json(changes)))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void activityInputIsValidated() throws Exception {
+    var admin = login("20260001");
+    int count = findActivityIds().size();
+    Map<String, List<Object>> invalid =
+        Map.of(
+            "generation", List.of(0, 1000, "열둘"),
+            "date", List.of("2026-02-30", "2026/05/10", "", 20260510),
+            "place", List.of(" ", "가".repeat(101)),
+            "latitude", List.of(-90.1, 90.1),
+            "longitude", List.of(-180.1, 180.1));
+    for (var field : invalid.entrySet()) {
+      List<Object> values = new ArrayList<>(field.getValue());
+      values.add(null); // Every field is required.
+      for (Object value : values) {
+        var input = createActivityInput("2026-05-10", "한강공원");
+        input.put(field.getKey(), value);
+        mvc.perform(
+                post("/api/admin/activities")
+                    .session(admin)
+                    .with(csrf())
+                    .contentType("application/json")
+                    .content(json(input)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+      }
+    }
+    assertEquals(count, findActivityIds().size());
+  }
+
+  @Test
+  void onlyAdministratorsChangeActivities() throws Exception {
+    var admin = login("20260001");
+    long id = createActivity(admin, "2026-04-01", "인사동");
+    var user = login(create(admin, "USER").get("studentNumber").asText());
+    String body = json(createActivityInput("2026-04-02", "변경 시도"));
+    mvc.perform(
+            post("/api/admin/activities")
+                .with(csrf())
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(
+            post("/api/admin/activities")
+                .session(admin)
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isForbidden()); // No CSRF token.
+    mvc.perform(
+            post("/api/admin/activities")
+                .session(user)
+                .with(csrf())
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            put("/api/admin/activities/" + id)
+                .session(user)
+                .with(csrf())
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(delete("/api/admin/activities/" + id).session(user).with(csrf()))
+        .andExpect(status().isForbidden());
+    assertTrue(findActivityIds().contains(id));
   }
 }

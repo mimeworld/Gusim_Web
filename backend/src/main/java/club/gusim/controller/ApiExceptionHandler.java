@@ -4,6 +4,7 @@ import club.gusim.dto.Responses;
 import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.*;
@@ -22,6 +23,13 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   public ResponseEntity<Responses.Error> validation(MethodArgumentNotValidException e) {
+    return ResponseEntity.badRequest()
+        .body(new Responses.Error("VALIDATION_ERROR", "입력 형식과 필수 항목을 확인해주세요."));
+  }
+
+  /** Values of the wrong type, such as an impossible date, fail before validation runs. */
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<Responses.Error> handleUnreadable(HttpMessageNotReadableException e) {
     return ResponseEntity.badRequest()
         .body(new Responses.Error("VALIDATION_ERROR", "입력 형식과 필수 항목을 확인해주세요."));
   }
