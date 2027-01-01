@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
 import { api } from "../services/community";
 import { PageTitle } from "../components";
+import PhotoViewer from "../components/PhotoViewer";
 import PostAuthor from "../components/PostAuthor";
 import { useApp } from "../context";
 export default function PostDetail() {
@@ -13,10 +14,12 @@ export default function PostDetail() {
   const [post, setPost] = useState(null),
     [error, setError] = useState(""),
     [confirm, setConfirm] = useState(false),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [viewing, setViewing] = useState(null);
   useEffect(() => {
     let active = true;
     setPost(null);
+    setViewing(null);
     setError("");
     api(`/posts/${id}`)
       .then((data) => {
@@ -36,6 +39,17 @@ export default function PostDetail() {
     { PHOTO: "/share", CRITIQUE: "/critique", BOARD: "/board" }[
       post?.category
     ] || "/share";
+  const images = post?.images?.length
+    ? post.images
+    : post?.image
+      ? [post.image]
+      : [];
+  const photos = (
+    post?.photos?.length ? post.photos : images.map((url) => ({ url }))
+  ).map((photo, index) => ({
+    ...photo,
+    alt: `${post.title} · 사진 ${index + 1}`,
+  }));
   async function remove() {
     setBusy(true);
     try {
@@ -70,32 +84,38 @@ export default function PostDetail() {
                 {BOARD_CATEGORIES[post.boardCategory] || "잡담"}
               </span>
             )}
-            {(post.images?.length
-              ? post.images
-              : post.image
-                ? [post.image]
-                : []
-            ).map((image, index, images) => (
-              <figure key={image} className="space-y-3">
-                <a
-                  href={image}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={`${index + 1}번 전체 사진 새 창으로 보기`}
+            {photos.map((photo, index) => (
+              <figure key={photo.url} className="space-y-3">
+                <button
+                  type="button"
+                  className="block w-full cursor-zoom-in"
+                  aria-haspopup="dialog"
+                  aria-label={`${index + 1}번 사진 크게 보기`}
+                  onClick={() => setViewing(index)}
                 >
                   <img
-                    src={image}
-                    alt={`${post.title} · 사진 ${index + 1}`}
+                    src={photo.url}
+                    alt={photo.alt}
+                    width={photo.width ?? undefined}
+                    height={photo.height ?? undefined}
                     className="h-auto w-full rounded-xl border border-slate-100"
                   />
-                </a>
-                {images.length > 1 && (
+                </button>
+                {photos.length > 1 && (
                   <figcaption className="text-center text-sm text-slate-500">
-                    사진 {index + 1} / {images.length}
+                    사진 {index + 1} / {photos.length}
                   </figcaption>
                 )}
               </figure>
             ))}
+            {viewing !== null && (
+              <PhotoViewer
+                photos={photos}
+                index={viewing}
+                onIndexChange={setViewing}
+                onClose={() => setViewing(null)}
+              />
+            )}
             <p className="whitespace-pre-wrap break-words leading-8">
               {post.content}
             </p>

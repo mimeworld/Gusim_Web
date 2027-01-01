@@ -5,6 +5,9 @@
   --color-club-700: #21643c;
 }
 @layer base {
+  html:has(.photo-viewer[open]) {
+    @apply overflow-hidden;
+  }
   body {
     @apply m-0 bg-white text-slate-800 antialiased;
     font-family: "Noto Sans KR", system-ui, sans-serif;
