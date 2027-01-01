@@ -9,6 +9,7 @@ export default function Header() {
   const links = [
     ["/about", "동아리 소개"],
     ["/officers", "동아리 임원진"],
+    ["/activities", "활동 기록"],
     ["/share", "사진들"],
     ...(profile
       ? [

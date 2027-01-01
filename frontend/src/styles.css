@@ -150,7 +150,30 @@
   blockquote {
     @apply border-l-4 border-club-600 pl-5;
   }
-  .future {
-    @apply mt-10 space-y-3 rounded-xl bg-slate-50 p-7;
-  }
+}
+/* leaflet.css는 레이어 밖에 있으므로 같은 위치에 두어야 덮어쓸 수 있습니다. */
+.map-pin svg {
+  @apply block size-full fill-club-600 stroke-white drop-shadow;
+}
+.map-pin circle {
+  @apply fill-white stroke-none;
+}
+.map-picker.leaflet-container {
+  @apply cursor-crosshair;
+}
+.map-popup.leaflet-popup {
+  @apply pointer-events-none;
+}
+.map-popup .leaflet-popup-content {
+  @apply mx-4 my-3 max-w-60 break-words font-sans text-sm;
+}
+.map-popup-item + .map-popup-item {
+  @apply mt-2;
+}
+.map-popup-item strong,
+.map-popup-item span {
+  @apply block;
+}
+.map-popup-item span {
+  @apply text-xs text-slate-500;
 }
