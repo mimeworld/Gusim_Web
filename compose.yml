@@ -44,9 +44,12 @@ services:
       SPRING_JPA_HIBERNATE_DDL_AUTO: "none"
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       UPLOAD_DIR: /data/uploads
+      # No default credentials: the API refuses to start until the first admin is configured.
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-동아리 관리자}
-      BOOTSTRAP_ADMIN_STUDENT_NUMBER: ${BOOTSTRAP_ADMIN_STUDENT_NUMBER:-20001000}
-      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-12345678}
+      BOOTSTRAP_ADMIN_STUDENT_NUMBER: ${BOOTSTRAP_ADMIN_STUDENT_NUMBER:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      PHOTO_JPEG_QUALITY: ${PHOTO_JPEG_QUALITY:-0.75}
+      PHOTO_MAX_EDGE: ${PHOTO_MAX_EDGE:-0}
     volumes:
       - backend-work:/work:ro
       - uploads:/data/uploads
