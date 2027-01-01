@@ -8,7 +8,7 @@
 - 프로필 사진이나 이름을 누르면 `/members/:id`로 이동합니다. 회원 페이지는 마이페이지와 같은 프로필·소개·장비·공유 사진 레이아웃을 사용하며 모든 편집 기능을 제외한 조회 전용입니다.
 - 로그인 후 게시판 옆의 **부원 목록**(`/members`)에서 활성 부원을 확인할 수 있습니다. 전체 보기에서 임원진이 위에 나오며, 임원진/일반 부원 탭도 제공합니다. 각 그룹은 한국어 가나다순, 이름이 같으면 숫자 ID순으로 정렬합니다.
 
-- 게시판은 여러 사진을 첨부할 수 있으며 **사진 한 장당 50MB, 원본 파일 합계 100MB 이하**입니다. 크리틱은 **사진 1~2장**, 사진 공유는 기존처럼 1장입니다.
+- 게시판은 여러 사진을 첨부할 수 있으며 **업로드 파일 합계 100MB 이하**입니다. 크리틱과 사진 공유도 장수 제한 없이 한 장 이상 첨부합니다.
 - 게시판 카테고리는 **잡담(CHAT) / 질문(QUESTION) / 정보(INFO)**이며 목록에서 전체/분류별 필터를 제공합니다. 작성 화면에서 첨부 사진 미리보기·사진별 제외·합계 용량을 확인할 수 있습니다.
 - 사진 공유·크리틱·게시판 카드는 `/posts/:id` 상세 페이지로 이동하며 전체 사진과 본문을 보여줍니다.
 - 크리틱·게시판 목록의 우측 작성 버튼은 `/critique/write`, `/board/write`로 이동합니다. 게시판 사진은 선택, 사진 공유·크리틱은 필수입니다.
@@ -61,14 +61,17 @@ frontend/
       MemberProfileLayout.jsx  본인/다른 회원이 공유하는 프로필 레이아웃
       EquipmentRow.jsx         장비 정보 왼쪽·설명 오른쪽 공통 행
       MessageDialog.jsx        API 오류·안내 팝업
+      PhotoViewer.jsx          사진 크게 보기·EXIF 표시
+      ConfirmDialog.jsx        삭제·정리 확인 창
       index.js                 공통 컴포넌트 내보내기
     pages/
       auth/Login.jsx           로그인 전용 페이지; 회원가입 없음
       admin/
-        AdminPage.jsx          회원 / 임원진 / OT 탭
+        AdminPage.jsx          회원 / 임원진 / OT / 사진 탭
         MembersPanel.jsx       계정 발급·정보·권한·활성 상태·비밀번호 관리
         OfficersPanel.jsx      소개 카드와 사진 관리
         OtPanel.jsx            OT 제목·본문 편집
+        PhotosPanel.jsx        저장 용량·사진 목록·다운로드·미사용 사진 정리
       Orientation.jsx          회원용 OT 읽기 화면
       Officers.jsx             공개 임원진 목록
       Board.jsx                크리틱·일반 게시판
@@ -93,7 +96,7 @@ backend/src/main/java/club/gusim/
     service/LoginService.java        인증·세션 검증·관리자 권한 확인
     repository/LoginRepository.java  학번 기반 로그인 조회
   controller/                  HTTP 매핑, DTO 검증, 인증 확인, 응답 상태
-  service/                     회원 관리·콘텐츠·장비·업로드 업무 규칙
+  service/                     회원 관리·콘텐츠·장비·업로드·사진 관리(EXIF, 압축, 정리) 업무 규칙
   repository/                  회원·커뮤니티·콘텐츠별 저장 인터페이스 역할
   dao/
     CommunityDao.java          두 저장소의 공통 저수준 데이터 접근 계약
@@ -105,7 +108,6 @@ backend/src/main/java/club/gusim/
   domain/                      JPA 엔티티와 테이블 매핑
   config/
     SecurityConfig.java        CSRF 필터·BCrypt
-    WebConfig.java             업로드 파일 제공
     AdminBootstrap.java        활성 관리자가 없을 때 최초 관리자 생성
 backend/src/main/resources/
   application.yml              포트·업로드·세션·최초 관리자 설정
@@ -183,7 +185,7 @@ pnpm --dir frontend dev
 
 Vite의 기본 주소는 http://localhost:5173, Spring 서버는 8080입니다. Vite가 `/api`, `/uploads`를 8080으로 전달하므로 브라우저는 같은 출처로 요청합니다. 필요하면 프론트 개발 서버 실행 시 `API_PROXY_TARGET=http://127.0.0.1:8081`을 지정할 수 있습니다. `.env` 파일은 Compose가 읽으며 Maven 직접 실행에는 자동 적용되지 않습니다.
 
-DB 없이도 모든 계정·관리자·OT·임원진 기능을 사용할 수 있습니다. 다만 서버 메모리 초기화에 유의하세요. 업로드 파일은 `UPLOAD_DIR`에 남으며 DB/메모리에는 파일 URL만 저장합니다.
+DB 없이도 모든 계정·관리자·OT·임원진 기능을 사용할 수 있습니다. 다만 서버 메모리 초기화에 유의하세요. 업로드 파일은 `UPLOAD_DIR`에 남으며 DB/메모리에는 파일 URL과 사진 정보만 저장합니다.
 
 ## 시스템 구성
 
@@ -264,6 +266,22 @@ curl --fail http://localhost/api/health
 
 실행 볼륨의 이전 소스 복사본은 교체되지만 **호스트 원본은 읽기 전용이라 수정하지 않습니다**. 최초 빌드와 갱신 중에는 다운로드를 위한 외부 네트워크 접근이 필요합니다. `docker compose --env-file .env --env-file config/database.env down -v`는 DB·사진까지 지우므로 데이터 보존 운영에서 사용하지 마세요. 볼륨 자체는 서버 장애에 대한 백업이 아니며 별도 백업이 필요합니다.
 
+### 사진 관리 기능 최초 배포
+
+V6은 테이블과 인덱스를 추가만 하므로 이전 백엔드가 실행 중일 때 적용할 수 있습니다. V6 없이 새 백엔드를 시작하면 업로드와 사진이 있는 글 상세가 실패합니다. 아래 명령은 V5까지 적용된 `compose.yml` 구성 기준이며, 운영 DB에 적용하기 전에 백업을 복원한 별도 MySQL에서 V6을 먼저 실행해 보세요.
+
+```bash
+# 1. 백업: DB를 먼저, 사진을 나중에
+docker exec gusim-db-1 sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' > gusim-db.sql
+docker run --rm -v gusim_uploads:/data:ro -v "$PWD":/backup alpine tar czf /backup/gusim-uploads.tar.gz -C /data .
+# 2. V6 적용: 한 번만
+docker exec -i gusim-db-1 sh -c 'mysql --default-character-set=utf8mb4 -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < database/migrations/V6__photos.sql
+```
+
+백업 파일 두 개가 비어 있지 않은지 확인하고 V6이 오류 없이 끝난 뒤, 위의 소스 업데이트 명령으로 재빌드합니다. 문제가 생기면 이전 소스로 다시 빌드하면 되며 `photos` 테이블은 그대로 두어도 됩니다.
+
+배포 후 확인: 휴대폰 세로 사진의 방향, EXIF 표시, 비로그인 상태에서 크리틱 사진 주소가 401인지, 관리자 사진 탭의 용량·다운로드.
+
 ## DB 설정과 스키마
 
 DB 접속값은 별도 **`config/database.env`**에 둡니다. `.env`는 관리자·실행 모드·소스 경로 등 프로그램 설정만 보관합니다. 실제 DB env 파일은 Git에서 제외됩니다.
@@ -286,7 +304,9 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
 | DB_DRIVER                | 기본 com.mysql.cj.jdbc.Driver               |
 | UPLOAD_DIR               | 로컬 사진 저장 경로, 컨테이너 /data/uploads |
 | COOKIE_SECURE            | HTTPS에서만 true                            |
-| BOOTSTRAP_ADMIN_*        | 최초 관리자 이름·학번·비밀번호              |
+| BOOTSTRAP_ADMIN_*        | 최초 관리자 이름·학번·비밀번호, 기본값 없음 |
+| PHOTO_JPEG_QUALITY       | 저장 JPG 품질, 기본 0.75                    |
+| PHOTO_MAX_EDGE           | 저장 사진 긴 변 최대 px, 기본 0(축소 안 함) |
 
 상세 DB 스키마
     users {
@@ -318,6 +338,26 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
         BIGINT post_id PK, FK
         INT sort_order PK
         VARCHAR image_url
+    }
+
+    photos {
+        BIGINT id PK
+        VARCHAR url UK
+        BIGINT uploader_id FK
+        VARCHAR original_name
+        BIGINT original_size
+        BIGINT stored_size
+        INT width
+        INT height
+        TIMESTAMP created_at
+        VARCHAR taken_at
+        VARCHAR camera_make
+        VARCHAR camera_model
+        VARCHAR lens_model
+        DOUBLE focal_length
+        DOUBLE aperture
+        VARCHAR exposure_time
+        INT iso
     }
 
     equipment_tags {
@@ -357,6 +397,7 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
     }
 
     users ||--o{ posts : "1:N (author_id)"
+    users |o--o{ photos : "1:N (uploader_id, NULL 가능)"
     users ||--o{ equipment_tags : "1:N (user_id / CASCADE)"
     users ||--o| officers : "1:1 (member_id)"
     posts ||--o{ post_images : "1:N (post_id / CASCADE)"
@@ -365,13 +406,14 @@ Spring은 프로젝트 루트 또는 backend에서 실행할 때 이 파일을 �
 
 새 MySQL에는 [schema.sql](database/schema.sql)을 적용합니다. Compose MySQL은 **비어 있는 mysql 볼륨에서 최초 시작할 때만** SQL을 자동 적용합니다. JPA 기본은 `ddl-auto: validate`이며, 현재 사용자가 수정한 Compose는 `SPRING_JPA_HIBERNATE_DDL_AUTO=none`으로 검증을 끕니다. 어느 경우에도 테이블 자동 수정은 하지 않으므로 migration SQL을 먼저 적용하세요.
 
-이전 답변의 스키마로 이미 DB를 만들었다면 백업 후 [V2__admin_content.sql](database/migrations/V2__admin_content.sql)을 **한 번만** 적용하세요. 이후 [V3__officer_members.sql](database/migrations/V3__officer_members.sql)도 적용하세요. V2 스키마를 이미 적용했다면 V3만 적용합니다. 이름으로 자동 연결하지 않으므로 기존 임원 카드는 관리자 화면에서 실제 회원을 선택해 저장해야 관리자 권한·태그가 부여됩니다. 모든 카드를 연결한 뒤 migration 주석의 NOT NULL 적용 절차를 따를 수 있습니다. 장비 설명 컬럼은 [V4__equipment_description.sql](database/migrations/V4__equipment_description.sql)을 한 번 적용하세요. 이미 V3까지 적용한 DB에는 V4부터 적용합니다. 다중 사진·게시판 분류를 위해 [V5__multiple_post_images.sql](database/migrations/V5__multiple_post_images.sql)도 순서대로 적용하세요. V4 적용 DB는 V5만 적용하면 됩니다. 기존 단일 image URL을 post_images 첫 번째 사진으로 복사하고 기존 일반 게시판은 잡담으로 설정합니다. 현재는 수동 migration이며 Flyway 자동 실행은 아닙니다. 최초 원본 저장소의 더 오래된 스키마에는 이 migration을 바로 적용할 수 없습니다. 기존 OT 게시글은 보존되지만 새 페이지로 합치지 않으므로 관리자가 검토하여 옮겨야 합니다.
+이전 답변의 스키마로 이미 DB를 만들었다면 백업 후 [V2__admin_content.sql](database/migrations/V2__admin_content.sql)을 **한 번만** 적용하세요. 이후 [V3__officer_members.sql](database/migrations/V3__officer_members.sql)도 적용하세요. V2 스키마를 이미 적용했다면 V3만 적용합니다. 이름으로 자동 연결하지 않으므로 기존 임원 카드는 관리자 화면에서 실제 회원을 선택해 저장해야 관리자 권한·태그가 부여됩니다. 모든 카드를 연결한 뒤 migration 주석의 NOT NULL 적용 절차를 따를 수 있습니다. 장비 설명 컬럼은 [V4__equipment_description.sql](database/migrations/V4__equipment_description.sql)을 한 번 적용하세요. 이미 V3까지 적용한 DB에는 V4부터 적용합니다. 다중 사진·게시판 분류를 위해 [V5__multiple_post_images.sql](database/migrations/V5__multiple_post_images.sql)도 순서대로 적용하세요. V4 적용 DB는 V5부터 적용하면 됩니다. 사진 정보와 EXIF 테이블은 [V6__photos.sql](database/migrations/V6__photos.sql)로 추가하며, **새 백엔드를 시작하기 전에** 적용하세요. 기존 단일 image URL을 post_images 첫 번째 사진으로 복사하고 기존 일반 게시판은 잡담으로 설정합니다. 현재는 수동 migration이며 Flyway 자동 실행은 아닙니다. 최초 원본 저장소의 더 오래된 스키마에는 이 migration을 바로 적용할 수 없습니다. 기존 OT 게시글은 보존되지만 새 페이지로 합치지 않으므로 관리자가 검토하여 옮겨야 합니다.
 
 | 테이블                     | 용도                                                                                   |
 | -------------------------- | -------------------------------------------------------------------------------------- |
 | users                      | 숫자 ID, 이름, 고유 학번, 비밀번호 해시, USER/ADMIN, 활성 상태, 세션 버전, 개인 프로필 |
 | posts                      | 작성자 FK, 제목, 본문, 대표 사진 URL, 서비스 분류, 게시판 세부 분류, 작성 시각         |
 | post_images                | 게시글 FK·표시 순서·사진 URL, 게시글당 여러 사진                                       |
+| photos                     | 업로드 사진별 올린 회원·원본 파일명·용량·크기·EXIF. 게시글과는 URL로 연결            |
 | equipment_tags             | 회원별 장비 분류·제조사·모델·설명                                                      |
 | post_tags / post_tag_links | 게시글 태그와 다대다 연결; 편집 UI/API는 후속 기능                                     |
 | officers                   | 고유 member_id FK, 이름 스냅샷·직책·소개·photo·sort_order                              |
@@ -397,13 +439,13 @@ DB 서버 주소·비밀번호는 설정만 바꾸면 됩니다. PostgreSQL 같�
 
 ### 여러 사진과 게시판 분류
 
-파일 한 장은 50 × 1024 × 1024바이트, 게시글 첨부 합계는 100 × 1024 × 1024바이트 이하입니다. 프론트와 서버가 모두 검사합니다. JPEG 재인코딩으로 파일이 작아지더라도 서버에 기록한 **업로드 당시 원본 바이트 수**로 합계를 판정합니다. 새 업로드에는 사진과 함께 `.size` 메타데이터 파일이 저장되므로 업로드 볼륨을 함께 백업하세요. 과거 메타데이터 없는 사진은 저장된 JPEG 파일 크기를 기준으로 계산합니다.
+게시글 첨부 합계는 100 × 1024 × 1024바이트 이하입니다. 프론트와 서버가 모두 검사합니다. JPEG 재인코딩으로 파일이 작아지더라도 `photos.original_size`에 기록한 **업로드 당시 원본 바이트 수**로 합계를 판정합니다. 과거 사진은 기존 `.size` 파일, 그것도 없으면 저장된 JPEG 크기를 사용합니다. 한 요청에는 `category` 필드를 포함해 500개 파트까지, 즉 사진 499장까지 보낼 수 있습니다.
 
 | 서비스   | 첨부 수          | 용량                         |
 | -------- | ---------------- | ---------------------------- |
-| PHOTO    | 1장 필수         | 사진당 50MB                  |
-| CRITIQUE | 1~2장 필수       | 사진당 50MB, 합계 최대 100MB |
-| BOARD    | 0장 또는 여러 장 | 사진당 50MB, 합계 최대 100MB |
+| PHOTO    | 1장 이상 필수    | 합계 최대 100MB              |
+| CRITIQUE | 1장 이상 필수    | 합계 최대 100MB              |
+| BOARD    | 선택, 여러 장    | 합계 최대 100MB              |
 
 1. `POST /api/uploads/batch`에 multipart `category`와 여러 `files` 필드를 보냅니다. 로그인·CSRF 토큰이 필요합니다.
 2. 응답 `{"urls":["/uploads/UUID1.jpg","/uploads/UUID2.jpg"]}`를 받습니다.
@@ -483,6 +525,11 @@ Cookie: JSESSIONID=같은_세션
 | PUT /admin/officers/{id}                | 관리자      | 위와 동일                                       | 200 Officer DTO                       |
 | DELETE /admin/officers/{id}             | 관리자      | 경로 id                                         | 204                                   |
 | PUT /admin/pages/ot                     | 관리자      | title, content                                  | 200 Page DTO                          |
+| GET /admin/photos                       | 관리자      | page, size, uploaderId, usage, sort, q          | 200 사진 페이지                       |
+| GET /admin/photos/summary               | 관리자      | 없음                                            | 200 전체·미사용·디스크·회원별 용량    |
+| GET /admin/photos/{id}/download         | 관리자      | 경로 id                                         | 200 JPG, `올린회원_날짜_원본명.jpg`   |
+| DELETE /admin/photos/{id}               | 관리자      | 경로 id                                         | 204, 사용 중이면 409                  |
+| POST /admin/photos/cleanup              | 관리자      | 없음                                            | 200 deletedCount, freedBytes          |
 
 ### 회원 관리 예시
 
@@ -544,7 +591,7 @@ memberId는 기존 활성 회원의 숫자 ID이며 이름은 회원 정보에�
 {"id":3,"type":"카메라","maker":"Sony","model":"A7","description":"출사용 바디"}
 ```
 
-크리틱 요청은 위 예시의 `category`를 `CRITIQUE`로 지정합니다. 사진 누락은 400이며 게시글 조회 응답에 같은 `image` URL이 포함됩니다. 게시글 제목 200자, 본문 20,000자. 작성자 ID/이름은 로그인 사용자로 서버에서 결정합니다. 장비 type 30자, maker 100자, model 150자, description 1,000자(선택). 다른 사람의 장비 ID로 삭제를 요청해도 그 장비는 삭제되지 않습니다. 프로필 소개 500자, avatar 2048자. 사진 한 장은 JPEG/PNG 최대 50MB이며 가로·세로 픽셀 크기나 총 화소 수에는 별도 제한을 두지 않습니다. 업로드한 사진은 JPEG로 재인코딩합니다.
+크리틱 요청은 위 예시의 `category`를 `CRITIQUE`로 지정합니다. 사진 누락은 400이며 게시글 조회 응답에 같은 `image` URL이 포함됩니다. 게시글 제목 200자, 본문 20,000자. 작성자 ID/이름은 로그인 사용자로 서버에서 결정합니다. 장비 type 30자, maker 100자, model 150자, description 1,000자(선택). 다른 사람의 장비 ID로 삭제를 요청해도 그 장비는 삭제되지 않습니다. 프로필 소개 500자, avatar 2048자. 프로필·임원진 사진(`/api/uploads`)은 JPEG/PNG 한 장 최대 50MB이며, 가로·세로 픽셀 크기나 총 화소 수에는 별도 제한을 두지 않습니다. 업로드한 사진은 JPEG로 재인코딩합니다.
 
 ### 오류
 
@@ -557,7 +604,7 @@ memberId는 기존 활성 회원의 숫자 ID이며 이름은 회원 정보에�
 - 403: 일반 회원의 관리자 요청, CSRF 누락·실패.
 - 404: 없는 회원/임원진/경로; 공개 회원가입 경로는 존재하지 않음.
 - 409: 학번 중복, 본인 관리자 해제/비활성화 시도, 데이터 충돌.
-- 413: 업로드 요청 크기 초과.
+- 413: 업로드 요청 크기 초과(`FILE_TOO_LARGE`) 또는 한 번에 보낸 파일 수 초과(`TOO_MANY_FILES`).
 
 Controller 오류는 Error DTO로 통일합니다. CSRF 필터·Nginx·잘못된 JSON 구문 등 Controller 진입 전 오류는 Spring/Nginx 기본 형식일 수 있어 프론트는 JSON 파싱 실패도 처리합니다. 파일 저장소의 디스크 장애·권한 오류도 운영 로그로 확인하세요.
 
@@ -575,7 +622,7 @@ Controller 오류는 Error DTO로 통일합니다. CSRF 필터·Nginx·잘못된
 { "currentPassword": "gusim1234", "newPassword": "newpass123" }
 ```
 
-글 수정 요청은 현재 작성 폼의 전체 값을 보냅니다. `images`에는 **유지할 기존 URL과 새로 업로드한 URL을 최종 표시 순서대로** 포함합니다. 누락된 사진은 글 첨부에서 제외되며 실제 파일은 다른 곳에서 재사용될 수 있어 즉시 삭제하지 않습니다. 사진 수·개별 50MB·합계 100MB 제한은 수정 시에도 재검사합니다. `category`(PHOTO/CRITIQUE/BOARD)는 기존 글과 같아야 하며, BOARD의 `boardCategory`(잡담/질문/정보)는 변경할 수 있습니다. 작성자·작성 시각은 유지합니다. 상세/수정 응답의 `imageSizes`는 `images`와 같은 순서의 원본 바이트 수 배열이며 수정 폼의 기존 첨부 합계 계산에 사용합니다. 목록 응답에서는 빈 배열입니다.
+글 수정 요청은 현재 작성 폼의 전체 값을 보냅니다. `images`에는 **유지할 기존 URL과 새로 업로드한 URL을 최종 표시 순서대로** 포함합니다. 누락된 사진은 글 첨부에서 제외되며 실제 파일은 다른 곳에서 재사용될 수 있어 즉시 삭제하지 않습니다. 사진 필수 여부와 합계 100MB 제한은 수정 시에도 재검사합니다. `category`(PHOTO/CRITIQUE/BOARD)는 기존 글과 같아야 하며, BOARD의 `boardCategory`(잡담/질문/정보)는 변경할 수 있습니다. 작성자·작성 시각은 유지합니다. 상세/수정 응답의 `imageSizes`는 `images`와 같은 순서의 원본 바이트 수 배열이며 수정 폼의 기존 첨부 합계 계산에 사용합니다. 목록 응답에서는 빈 배열입니다.
 
 ```json
 // PUT /api/posts/5
@@ -633,11 +680,16 @@ Controller 오류는 Error DTO로 통일합니다. CSRF 필터·Nginx·잘못된
 
 ## 사진 저장과 운영 제한
 
-현재 파일은 Docker `uploads` 볼륨에 저장하고 DB에는 URL만 기록합니다. JPEG 재인코딩으로 EXIF 등 원본 메타데이터를 제거하므로 원본 보관 서비스가 아닙니다. `/uploads`는 공개 경로입니다. 임원진 사진과 공개 사진 공유에 적합하며 민감한 비공개 파일을 올리는 용도로 사용하지 마세요.
+사진은 방향을 바로잡아 JPG로 압축한 뒤 Docker `uploads` 볼륨에 저장하고, 올린 회원·용량·EXIF는 DB `photos`에 기록합니다. **원본 파일은 보관하지 않으므로** 압축 전 화질로 되돌릴 수 없습니다. GPS 위치는 저장하지 않습니다. 이 기능 이전에 올린 사진은 EXIF가 이미 제거되어 촬영 정보가 표시되지 않습니다.
+
+- **접근 범위:** 비로그인 방문자는 사진 공유 글·프로필·임원진에 쓰인 사진만 볼 수 있습니다. 크리틱·게시판에만 쓰였거나 미사용인 사진은 로그인이 필요합니다.
+- **관리:** `/admin`의 사진 탭에서 용량 확인·검색·다운로드·삭제를 합니다. 사용 중인 사진은 삭제할 수 없습니다. 글을 지워도 사진은 미사용으로 남으며, 미사용 사진 정리는 업로드 후 24시간이 지난 파일만 삭제합니다.
+- **백업:** DB와 `uploads` 볼륨을 함께 백업하세요.
+- 삭제와 글 저장의 충돌은 프로세스 내부 잠금으로 막으므로 백엔드는 한 개만 실행해야 합니다.
 
 운영 확장 시 S3 호환 오브젝트 스토리지+CDN을 권장합니다. 서버가 인증 후 짧은 presigned URL을 발급하고, 업로드 완료 후 객체·소유자를 확인한 다음 DB에 key를 저장하는 구조입니다. S3 연동은 현재 구현 범위에 포함하지 않았습니다. [AWS presigned 업로드 안내](https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html)
 
-현재 제한: 업로드 후 저장 취소 시 미참조 파일이 남을 수 있음, 사진 공유는 한 장, 크리틱은 두 장, 게시판은 합계 용량 내 여러 장, 게시글 최근 200건까지만 제공, 회원 목록 페이지네이션 없음, 태그 편집 미구현, 다중 서버 세션 공유 미구현. 실서비스에는 파일 정리·백업·로그인 요청 속도 제한 등을 운영 환경에 맞춰 추가하세요.
+현재 제한: 업로드 후 저장 취소 시 관리자가 정리할 때까지 미사용 파일이 남음, 관리자 사진 목록에 별도 썸네일 없음, 게시글 사진은 합계 100MB까지, 게시글 최근 200건까지만 제공, 회원 목록 페이지네이션 없음, 태그 편집 미구현, 다중 서버 세션 공유 미구현. 실서비스에는 파일 정리·백업·로그인 요청 속도 제한 등을 운영 환경에 맞춰 추가하세요.
 
 ## CI와 자동 배포
 
@@ -664,7 +716,7 @@ mvn -f backend/pom.xml verify
 - 학번 중복·입력 검증, 비밀번호 초기화와 기존 세션 종료.
 - OT 저장·조회, 실제 이미지 업로드, 임원 회원 지정·사진·직책 수정/삭제.
 - 임원 지정 시 ADMIN 승격·세션 무효화·태그 부여/변경/해제, 비활성·중복 지정 거부.
-- 크리틱 2장 등록·조회와 3장 거부, 사진 없는 크리틱 거부.
+- 크리틱·사진 공유 여러 장 등록, 사진 없는 글 거부.
 - 게시판 다중 사진 순서 유지·카테고리 필터·다중 사진 글 삭제.
 - 합계 정확히 100MB 허용·100MB 초과 거부, 별도 업로드로 합계 제한 우회 시도 거부.
 - 장비 소유권·설명 저장, 50MB 파일 크기 경계 검증, 실제 CSRF 헤더 로그인·로그아웃.
