@@ -6,6 +6,7 @@ import club.gusim.domain.*;
 import club.gusim.dto.*;
 import club.gusim.repository.CommunityRepository;
 import club.gusim.repository.MemberRepository;
+import club.gusim.repository.PhotoRepository;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -16,16 +17,22 @@ public class CommunityService {
   private final UploadService uploads;
   private final MemberTagsService tags;
   private final MemberRepository members;
+  private final PhotoRepository photos;
+  private final PhotoUsageLock lock;
 
   public CommunityService(
       CommunityRepository repository,
       UploadService uploads,
       MemberTagsService tags,
-      MemberRepository members) {
+      MemberRepository members,
+      PhotoRepository photos,
+      PhotoUsageLock lock) {
     this.repository = repository;
     this.uploads = uploads;
     this.tags = tags;
     this.members = members;
+    this.photos = photos;
+    this.lock = lock;
   }
 
   public void validateCategory(String category) {
@@ -39,7 +46,7 @@ public class CommunityService {
         && (!category.equals("BOARD")
             || !Set.of("CHAT", "QUESTION", "INFO").contains(boardCategory)))
       throw new ResponseStatusException(BAD_REQUEST, "게시판 분류는 잡담, 질문, 정보 중 선택해주세요.");
-    return repository.posts(category, boardCategory).stream().map(p -> view(p, List.of())).toList();
+    return repository.posts(category, boardCategory).stream().map(this::view).toList();
   }
 
   private void applyInput(Post post, Requests.Post input) {
@@ -68,8 +75,11 @@ public class CommunityService {
     post.authorId = author.id;
     post.author = author.name;
     post.category = input.category();
-    applyInput(post, input);
-    return detail(repository.save(post));
+    return lock.runWhileReferencing(
+        () -> {
+          applyInput(post, input);
+          return detail(repository.save(post));
+        });
   }
 
   public Responses.PostView updatePost(Member author, Long id, Requests.Post input) {
@@ -78,12 +88,16 @@ public class CommunityService {
       throw new ResponseStatusException(FORBIDDEN, "본인이 작성한 글만 수정할 수 있습니다.");
     if (!post.category.equals(input.category()))
       throw new ResponseStatusException(BAD_REQUEST, "글 수정 시 게시판 종류를 변경할 수 없습니다.");
-    applyInput(post, input);
-    Post saved =
-        repository
-            .update(post, author.id)
-            .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "게시글을 찾을 수 없습니다."));
-    return detail(saved);
+    return lock.runWhileReferencing(
+        () -> {
+          applyInput(post, input);
+          Post saved =
+              repository
+                  .update(post, author.id)
+                  .orElseThrow(
+                      () -> new ResponseStatusException(NOT_FOUND, "게시글을 찾을 수 없습니다."));
+          return detail(saved);
+        });
   }
 
   public Post findPost(Long id) {
@@ -97,21 +111,32 @@ public class CommunityService {
         post.images == null || post.images.isEmpty()
             ? (post.image == null || post.image.isBlank() ? List.<String>of() : List.of(post.image))
             : post.images;
-    return view(post, images.stream().map(uploads::sizeForView).toList());
+    var rows = photos.findByUrls(images);
+    return view(
+        post,
+        images.stream().map(url -> uploads.sizeForView(url, rows.get(url))).toList(),
+        images.stream().map(url -> Responses.PostPhoto.from(url, rows.get(url))).toList());
   }
 
-  private Responses.PostView view(Post post, List<Long> sizes) {
+  /** List views carry no per-photo details. */
+  private Responses.PostView view(Post post) {
+    return view(post, List.of(), List.of());
+  }
+
+  private Responses.PostView view(
+      Post post, List<Long> sizes, List<Responses.PostPhoto> details) {
     var author = members.find(post.authorId);
     return Responses.PostView.from(
         post,
         tags.tags(post.authorId),
         sizes,
         author.map(member -> member.name).orElse(post.author),
-        author.map(member -> member.avatar).orElse(""));
+        author.map(member -> member.avatar).orElse(""),
+        details);
   }
 
   public List<Responses.PostView> photosByAuthor(Long authorId) {
-    return repository.photosByAuthor(authorId).stream().map(p -> view(p, List.of())).toList();
+    return repository.photosByAuthor(authorId).stream().map(this::view).toList();
   }
 
   public void deletePost(Member author, Long id) {

@@ -23,14 +23,14 @@ public class UploadController {
   @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
   public Responses.UploadBatch batch(
       @RequestParam String category, @RequestParam List<MultipartFile> files, HttpSession session) {
-    login.current(session);
-    return new Responses.UploadBatch(uploads.storeBatch(category, files));
+    Long uploaderId = login.current(session).id;
+    return new Responses.UploadBatch(uploads.storeBatch(category, files, uploaderId));
   }
 
   @PostMapping
   @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
   public Responses.Upload upload(@RequestParam MultipartFile file, HttpSession session) {
-    login.current(session);
-    return new Responses.Upload(uploads.store(file));
+    Long uploaderId = login.current(session).id;
+    return new Responses.Upload(uploads.store(file, uploaderId));
   }
 }

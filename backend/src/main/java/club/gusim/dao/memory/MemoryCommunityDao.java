@@ -19,6 +19,7 @@ public class MemoryCommunityDao implements CommunityDao {
   private final Map<Long, Equipment> gear = new ConcurrentHashMap<>();
   private final Map<Long, Officer> officers = new ConcurrentHashMap<>();
   private final Map<String, SitePage> pages = new ConcurrentHashMap<>();
+  private final Map<Long, Photo> photos = new ConcurrentHashMap<>();
   private final AtomicLong ids = new AtomicLong();
   private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
@@ -203,5 +204,60 @@ public class MemoryCommunityDao implements CommunityDao {
   public SitePage savePage(SitePage p) {
     pages.put(p.slug, copy(p, SitePage.class));
     return copy(p, SitePage.class);
+  }
+
+  public List<Photo> findPhotos() {
+    return photos.values().stream()
+        .sorted(Comparator.comparing(p -> p.id))
+        .map(p -> copy(p, Photo.class))
+        .toList();
+  }
+
+  public Optional<Photo> findPhoto(Long id) {
+    return Optional.ofNullable(copy(photos.get(id), Photo.class));
+  }
+
+  public List<Photo> findPhotosByUrls(Collection<String> urls) {
+    return photos.values().stream()
+        .filter(p -> urls.contains(p.url))
+        .map(p -> copy(p, Photo.class))
+        .toList();
+  }
+
+  public synchronized Photo savePhoto(Photo p) {
+    if (photos.values().stream()
+        .anyMatch(other -> other.url.equals(p.url) && !Objects.equals(other.id, p.id)))
+      throw new DuplicateKeyException("사진 주소 중복");
+    if (p.id == null) p.id = ids.incrementAndGet();
+    photos.put(p.id, copy(p, Photo.class));
+    return copy(p, Photo.class);
+  }
+
+  public void deletePhoto(Long id) {
+    photos.remove(id);
+  }
+
+  private Set<String> getAttachments(Post post) {
+    Set<String> urls = new LinkedHashSet<>();
+    if (post.images != null) urls.addAll(post.images);
+    if (post.image != null && !post.image.isBlank()) urls.add(post.image);
+    return urls;
+  }
+
+  public List<PhotoUsage> findPostPhotoUsages() {
+    return posts.values().stream()
+        .sorted(Comparator.comparing(p -> p.id))
+        .flatMap(
+            p ->
+                getAttachments(p).stream()
+                    .map(url -> new PhotoUsage(url, p.category, p.id, p.title)))
+        .toList();
+  }
+
+  public boolean isPublicPhoto(String url) {
+    return posts.values().stream()
+            .anyMatch(p -> p.category.equals("PHOTO") && getAttachments(p).contains(url))
+        || members.values().stream().anyMatch(m -> url.equals(m.avatar))
+        || officers.values().stream().anyMatch(o -> url.equals(o.photo));
   }
 }

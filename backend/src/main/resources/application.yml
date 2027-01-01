@@ -9,6 +9,8 @@ spring:
       max-request-size: 101MB
 server:
   port: ${PORT:8080}
+  tomcat:
+    max-part-count: 500
   servlet:
     session:
       timeout: 2h
@@ -18,6 +20,9 @@ server:
         secure: ${COOKIE_SECURE:false}
 app:
   upload-dir: ${UPLOAD_DIR:./uploads}
+  photo:
+    jpeg-quality: ${PHOTO_JPEG_QUALITY:0.75}
+    max-edge: ${PHOTO_MAX_EDGE:0}
   bootstrap:
     name: ${BOOTSTRAP_ADMIN_NAME:동아리 관리자}
     student-number: ${BOOTSTRAP_ADMIN_STUDENT_NUMBER:}
