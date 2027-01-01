@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -1042,13 +1043,20 @@ abstract class ApiContract {
             .andReturn();
     long critiqueId =
         mapper.readTree(critique.getResponse().getContentAsString()).get("id").asLong();
+    long fifty = 50L * 1024 * 1024;
+    List<String> oversized =
+        new ArrayList<>(
+            batch(admin, "CRITIQUE", imageFile("big-1.png", fifty), imageFile("big-2.png", fifty)));
+    oversized.add(images.get(0));
     mvc.perform(
             put("/api/posts/" + critiqueId)
                 .session(admin)
                 .with(csrf())
                 .contentType("application/json")
-                .content(json(Map.of("title", "초과", "category", "CRITIQUE", "images", images))))
-        .andExpect(status().isBadRequest());
+                .content(
+                    json(Map.of("title", "용량 초과", "category", "CRITIQUE", "images", oversized))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("첨부 사진의 합계는 100MB 이하여야 합니다."));
     mvc.perform(
             put("/api/posts/" + critiqueId)
                 .session(admin)
@@ -1067,6 +1075,15 @@ abstract class ApiContract {
     mvc.perform(get("/api/posts/" + critiqueId).session(admin))
         .andExpect(jsonPath("$.title").value("크리틱"))
         .andExpect(jsonPath("$.images.length()").value(2));
+    // Posts have no image-count cap, so an edit may also grow past two photos.
+    mvc.perform(
+            put("/api/posts/" + critiqueId)
+                .session(admin)
+                .with(csrf())
+                .contentType("application/json")
+                .content(json(Map.of("title", "세 장", "category", "CRITIQUE", "images", images))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.images.length()").value(3));
   }
 
   @Test
