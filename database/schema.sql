@@ -62,4 +62,10 @@ CREATE TABLE officers (
 CREATE TABLE site_pages (
  slug VARCHAR(30) PRIMARY KEY, title VARCHAR(200) NOT NULL, content LONGTEXT NOT NULL
 );
+-- 기수별 활동 기록. 좌표는 지도 표시용 WGS84 위도·경도입니다.
+CREATE TABLE activities (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,
+ generation INT NOT NULL, activity_date DATE NOT NULL, place VARCHAR(100) NOT NULL,
+ latitude DOUBLE NOT NULL, longitude DOUBLE NOT NULL
+);
 -- 최초 관리자: 서버 환경변수로 생성. 비밀번호 평문을 SQL에 넣지 않습니다.
